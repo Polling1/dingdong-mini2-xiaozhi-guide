@@ -230,3 +230,17 @@ http://<音箱IP>:8080/xiaozhiset?talkInterrupt=0
 3. 把 8 通道 ch0..5 求平均（/65536）存成单声道 S16LE `.raw`
 4. `cp wake.tmpl wake.tmpl.bak`；对每句窗口 `./waked enrollseg enroll_mono.raw wake.tmpl <from> <to>`
 5. 重启 `waked`，喊新词，日志出现 `WAKE score=... tmpl=12..15 -> /ai` 即命中
+
+### D13 蓝牙 A2DP 放不了音乐（2018 最小基线，结论：放弃）
+
+- `6627_btservice.service` 只起 RPC，不打开 bluedroid；要 /usr/bin/btut -c 1 -s 2 +
+  补 /data/misc/bluedroid/{bt_stack.conf,bt_did.conf} + `gap enable` + `gap set_scan_mode 2`
+  才广播（本机名写 bt_config.conf 的 `[Adapter] Name = DaJi`）。
+- 能配对、显示「DaJi (SBC)」，但一播放就报：
+  `btif_media_task_aa_handle_decoder_reset A2dpSink: Linux Audio Track creation fails!!!`
+  `btif_avrcp_audio_track_linux.c:75: BtifAvrcpAudioTrackStart: Assertion 'handle != NULL' failed.`
+  → btut 崩溃、2 秒断开。
+- 即使彻底停掉 audiod 让出唯一播放设备 pcmC0D0p（注释 75-audiod.sh + kill audiod/aplay），
+  `fuser` 为空时仍然同样报错——是 MTK 蓝牙库本身在这套基线下打不开 ALSA 输出，不是声卡占用。
+- dmix 软混音在这套 alsa-lib 1.1.2 + MTK 驱动上也起不来（unable to open slave）。
+- 结论：蓝牙当音箱不可行；已恢复 75-audiod.sh、禁用 65-bt.sh 自启，保证小智稳定。
