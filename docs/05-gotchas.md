@@ -218,3 +218,15 @@ http://<音箱IP>:8080/xiaozhiset?talkInterrupt=0
 
 返回里 `"talkInterrupt":false` 后按 O 键再说一句，能说完整即解决。
 （这是本机回声消除没做好的折中——代价是不能「播放中插话打断」，先能用为上。）
+
+### D12 唤醒词阈值方向与自定义唤醒词（手机 SSH 就能做）
+
+`waked` 的 score 是**距离**，越小越像（`best < thr` 才命中）。所以调大 thr 才更灵敏，调小更迟钝。
+默认 16.0 偏严，实测 19.0 合适；18.0 仍偶尔漏，20.0 易误触发。
+
+`wake.tmpl` 不是文字，是 12 条「小度小度」的 MFCC 声学模板（magic `WKT1`），改词必须录：
+1. 连 `waked`：`kill $(pidof waked)`
+2. 录 6 麦原始流：`ALSA_CONFIG_PATH=/data/opt/asound.conf arecord -D hw:0,1 -f S32_LE -c 8 -r 16000 -t raw -q > /data/opt/enroll.raw`（约 16 秒，说 3~4 遍新词）
+3. 把 8 通道 ch0..5 求平均（/65536）存成单声道 S16LE `.raw`
+4. `cp wake.tmpl wake.tmpl.bak`；对每句窗口 `./waked enrollseg enroll_mono.raw wake.tmpl <from> <to>`
+5. 重启 `waked`，喊新词，日志出现 `WAKE score=... tmpl=12..15 -> /ai` 即命中
