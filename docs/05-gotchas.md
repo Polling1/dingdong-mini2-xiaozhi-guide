@@ -231,7 +231,7 @@ http://<音箱IP>:8080/xiaozhiset?talkInterrupt=0
 4. `cp wake.tmpl wake.tmpl.bak`；对每句窗口 `./waked enrollseg enroll_mono.raw wake.tmpl <from> <to>`
 5. 重启 `waked`，喊新词，日志出现 `WAKE score=... tmpl=12..15 -> /ai` 即命中
 
-### D13 蓝牙 A2DP 放不了音乐（2018 最小基线，结论：放弃）
+### D13 蓝牙 A2DP 放不了音乐（2018 最小基线，结论：放弃 —— 已作废，见下方 D14）
 
 - `6627_btservice.service` 只起 RPC，不打开 bluedroid；要 /usr/bin/btut -c 1 -s 2 +
   补 /data/misc/bluedroid/{bt_stack.conf,bt_did.conf} + `gap enable` + `gap set_scan_mode 2`
@@ -244,3 +244,29 @@ http://<音箱IP>:8080/xiaozhiset?talkInterrupt=0
   `fuser` 为空时仍然同样报错——是 MTK 蓝牙库本身在这套基线下打不开 ALSA 输出，不是声卡占用。
 - dmix 软混音在这套 alsa-lib 1.1.2 + MTK 驱动上也起不来（unable to open slave）。
 - 结论：蓝牙当音箱不可行；已恢复 75-audiod.sh、禁用 65-bt.sh 自启，保证小智稳定。
+
+### D14 蓝牙听歌打通（已实测成功，D13 的"放弃"结论作废）
+
+最终能用的完整配方（缺一件都不行）：
+
+1. **appmainprog 跑起来**（它建 `/tmp/mas_ipc_server`，mtkac 的 sub2 才能连上）：
+   `nohup env ALSA_CONFIG_PATH=/data/opt/asound.conf /bin/bash /usr/bin/appmainprog.sh > /tmp/appmainprog.log 2>&1 &`
+   （custom-boot.sh 默认会 stop appmainprog.service，所以要在 boot.d 里自己再拉）
+2. **原厂 asound.conf 的 sub2 不能覆盖**：原厂 `pcm.sub2` 是 `type plug → sub2fifo → type mtkac stream_id 3`。
+   我之前加的 `pcm.sub2 = plughw:0,0` 会盖掉它 —— 必须删掉那一段，恢复 /data/opt/asound.conf 的原厂定义。
+3. **进配对模式**：往 `/tmp/hub_send.sock`（**SOCK_DGRAM**）发 `{"command":"/bluetooth/start_bt_pair"}`
+   （需一个小客户端，静态编译以免 glibc 2.24 版本不符；源码见 /data/opt/hubsend）。
+   日志 `a_mtkapi_bt_gap_set_connectable_and_discoverable`、ScanMode=2 即成功。
+4. **删掉 /tmp/mtkac3_opened 残留锁**：mtkac 插件用 `/tmp/mtkacX_opened` 锁文件防双开；
+   以前失败会留下这个文件，导致 `Device or resource busy` 永久化。tmpfs 的 /tmp 重启清空。
+5. **让出 default 声卡**：audiod 的 aplay 占着 `hw:0,0`（default），mtkac stream3 的 sub2 写入会 EBUSY。
+   连接播放时必须 `kill audiod` + `kill aplay`（并持续压住，volplay 可能按需把 audiod 拉起来）。
+6. **自动切换**：/data/opt/bt_switch.sh 每秒 grep /tmp/appmainprog.log 的
+   `A2DP connected (` / `A2DP disconnected (`：
+   connected → 杀 audiod/aplay + 删锁；disconnected → `sh /data/etc/boot.d/75-audiod.sh` 恢复小智。
+7. **开机自启**：/data/etc/boot.d/65-bt.sh（拉 appmainprog → sleep 8 反复发 start_bt_pair → 拉 bt_switch）。
+   `/data/etc/keep_btservice` 必须存在。重启后实测：10 个进程齐全、ScanMode=2、小智 8080 正常。
+
+关键日志验证：`<BT><PB><E>dsp_open@556 dsp_open sub2 i4ret=-16[Device or resource busy]`
+→ 修好后 `BT_A2DP_EVENT_STREAM_START` 正常、出声。
+（bt_stack.log 要开：原厂 bt_stack.conf 里 `BtStackLog2File=true`，路径 /data/misc/bluetooth/logs/bt_stack.log）
