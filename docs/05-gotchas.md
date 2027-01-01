@@ -204,3 +204,17 @@ python 被 Ctrl+C 杀掉后要重新跑（已下好的会 `cached` 跳过）。
 
 **建议**：把要远程执行的脚本写成文件 → `adb push` 到 `/tmp/x.sh` → `adb shell sh /tmp/x.sh`。
 避免 PowerShell 双引号 → adb → sh 的三层转义（`$H` 会被 PowerShell 先吃掉）。
+
+### D11 小智「一次只回三个字」就停 / 声断 —— talkInterrupt 回声自打断
+
+现象：小智一开口就断，刚说几个字就没了（`/xiaozhi` 的 `lastKind` 在「llm / tts」间跳，`state` 回 `listening`）。
+原因：`talkInterrupt`（播报中检测到有人说话就打断）把**自己的喇叭回声**当成了用户插话
+（`interruptMinRMS=300` 阈值，喇叭一响麦克风就超阈 → 触发 `SigInterrupt`）。
+修法（手机浏览器一条 URL 就行，不用电脑）：
+
+```
+http://<音箱IP>:8080/xiaozhiset?talkInterrupt=0
+```
+
+返回里 `"talkInterrupt":false` 后按 O 键再说一句，能说完整即解决。
+（这是本机回声消除没做好的折中——代价是不能「播放中插话打断」，先能用为上。）
